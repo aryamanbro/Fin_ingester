@@ -35,36 +35,47 @@ def insert_row(cur, symbol, ts, price, volume):
 # -------------------------------------------
 # Fetch from FMP
 # -------------------------------------------
+def _fmp_list(js):
+    """FMP stable endpoints return a list; older ones wrapped it in {"historical": [...]}."""
+    if isinstance(js, list):
+        return js
+    if isinstance(js, dict) and isinstance(js.get("historical"), list):
+        return js["historical"]
+    return []
+
+
 def fetch_stock(symbol):
     print(f"[FMP] Fetching data for stock {symbol}...")
 
-    hourly_url = f"https://financialmodelingprep.com/api/v3/historical-chart/1hour/{symbol}?apikey={FMP_API_KEY}"
-    daily_url = f"https://financialmodelingprep.com/api/v3/historical-price-full/{symbol}?apikey={FMP_API_KEY}"
+    # FMP moved its legacy /api/v3 routes behind eligible accounts (Aug 2025);
+    # the /stable endpoints are the supported replacement.
+    base = "https://financialmodelingprep.com/stable"
+    hourly_url = f"{base}/historical-chart/1hour?symbol={symbol}&apikey={FMP_API_KEY}"
+    daily_url = f"{base}/historical-price-eod/full?symbol={symbol}&apikey={FMP_API_KEY}"
 
     result = {"hourly": [], "daily": []}
 
-    # Hourly
+    # Hourly (may not be included in the free plan; daily still fills the chart)
     try:
-        r1 = requests.get(hourly_url, timeout=10)
+        r1 = requests.get(hourly_url, timeout=20)
         if r1.status_code == 200:
-            result["hourly"] = r1.json()
+            result["hourly"] = _fmp_list(r1.json())
         else:
-            print(f"[FMP ERROR HOURLY {symbol}] {r1.text}")
+            print(f"[FMP ERROR HOURLY {symbol}] {r1.status_code} {r1.text[:200]}")
     except Exception as e:
         print(f"[FMP EXCEPTION HOURLY {symbol}] {e}")
 
     # Daily
     try:
-        r2 = requests.get(daily_url, timeout=10)
+        r2 = requests.get(daily_url, timeout=20)
         if r2.status_code == 200:
-            js = r2.json()
-            if "historical" in js:
-                result["daily"] = js["historical"]
+            result["daily"] = _fmp_list(r2.json())
         else:
-            print(f"[FMP ERROR DAILY {symbol}] {r2.text}")
+            print(f"[FMP ERROR DAILY {symbol}] {r2.status_code} {r2.text[:200]}")
     except Exception as e:
         print(f"[FMP EXCEPTION DAILY {symbol}] {e}")
 
+    print(f"[FMP] {symbol}: {len(result['hourly'])} hourly, {len(result['daily'])} daily candles")
     return result
 
 
